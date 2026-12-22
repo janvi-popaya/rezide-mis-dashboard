@@ -1,0 +1,186 @@
+import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { Card, ErrorPanel, LoadingPanel, PageHeader, PlanTag, RangeTabs, Tag, Tile, Tiles } from "@/components/ui";
+import { date, dateTime, duration, nameOrDash, num, percent, roleLabel } from "@/lib/format";
+import { misGet } from "@/lib/mis";
+import { requestTime, resolveRange } from "@/lib/range";
+import type { UserDetailReport } from "@/lib/types";
+
+const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+
+export default function UserPage({ params, searchParams }: PageProps<"/users/[userId]">) {
+  return (
+    <Suspense fallback={<LoadingPanel />}>
+      <UserDetail params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function UserDetail({
+  params,
+  searchParams
+}: {
+  params: PageProps<"/users/[userId]">["params"];
+  searchParams: PageProps<"/users/[userId]">["searchParams"];
+}) {
+  await connection();
+  const [{ userId }, query] = await Promise.all([params, searchParams]);
+  const range = resolveRange(first(query.range), requestTime());
+
+  // All-time numbers for the profile; sessions are only read for a date range.
+  const [allTime, inRange] = await Promise.all([
+    misGet<UserDetailReport>(`/users/${userId}`),
+    misGet<UserDetailReport>(`/users/${userId}`, { from: range.from, to: range.to })
+  ]);
+
+  if (!allTime.ok) {
+    return (
+      <>
+        <PageHeader title="Person" />
+        <ErrorPanel {...allTime} />
+      </>
+    );
+  }
+
+  const { user, listings, leads, leadUploads, broadcasts, directReports } = allTime.data;
+  const sessions = inRange.ok ? inRange.data.sessions : null;
+  // Stages that could not be matched all come back as "unknown stage"; show them as one row.
+  const stageTotals = new Map<string, number>();
+  for (const { stage, count } of leads.byStage) {
+    stageTotals.set(stage, (stageTotals.get(stage) ?? 0) + count);
+  }
+  const stages = [...stageTotals].map(([stage, count]) => ({ stage, count })).sort((left, right) => right.count - left.count);
+  const stageMax = Math.max(1, ...stages.map(({ count }) => count));
+
+  return (
+    <>
+      {user.firmId ? (
+        <p className="mb-2 text-sm">
+          <Link href={`/firms/${user.firmId}`} className="text-ink hover:underline">
+            ← {user.firmName ?? "Firm"}
+          </Link>
+        </p>
+      ) : null}
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {nameOrDash(user.name)} <Tag>{roleLabel(user.role, user.isOwner)}</Tag> <PlanTag plan={user.plan} planName={user.planName} />
+          </span>
+        }
+      />
+      <div className="grid gap-5">
+        <Card>
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-6 gap-y-3 text-sm">
+            <div>
+              <dt className="text-muted">Firm</dt>
+              <dd className="font-semibold">{user.firmName ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Reports to</dt>
+              <dd className="font-semibold">
+                {user.reportsTo?.userId ? (
+                  <Link href={`/users/${user.reportsTo.userId}`} className="text-ink hover:underline">
+                    {nameOrDash(user.reportsTo.name)}
+                  </Link>
+                ) : (
+                  (user.reportsTo?.name ?? "—")
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted">Last login</dt>
+              <dd className="font-semibold">{user.lastLoginAt ? dateTime(user.lastLoginAt) : "Never logged in"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Joined</dt>
+              <dd className="font-semibold">{date(user.createdAt)}</dd>
+            </div>
+            <div className="col-span-full">
+              <dt className="text-muted">Team ({directReports.length})</dt>
+              <dd className="font-semibold">
+                {directReports.length === 0
+                  ? "No one reports to them"
+                  : directReports.map((person, index) => (
+                      <span key={person.userId}>
+                        {index > 0 ? ", " : ""}
+                        <Link href={`/users/${person.userId}`} className="text-ink hover:underline">
+                          {nameOrDash(person.name)}
+                        </Link>
+                      </span>
+                    ))}
+              </dd>
+            </div>
+          </dl>
+        </Card>
+
+        <div className="grid gap-5 xl:grid-cols-2">
+          <Card title="Listings">
+            <Tiles>
+              <Tile value={num(listings.total)} label="Total" />
+              <Tile value={num(listings.approved)} label="Approved" />
+              <Tile value={num(listings.pending)} label="Pending" />
+              <Tile value={num(listings.rejected)} label="Rejected" />
+              <Tile value={num(listings.other)} label="Other" note="Draft, delisted, in process" />
+            </Tiles>
+          </Card>
+
+          <Card title="Lead uploads">
+            <Tiles>
+              <Tile value={num(leadUploads.uploads)} label="Files" />
+              <Tile value={num(leadUploads.totalLeads)} label="Leads in files" />
+              <Tile value={num(leadUploads.completed)} label="Completed" />
+              <Tile value={num(leadUploads.processing)} label="Processing" />
+              <Tile value={num(leadUploads.failed)} label="Failed" />
+            </Tiles>
+          </Card>
+        </div>
+
+        <Card title="Leads">
+          <Tiles>
+            <Tile value={num(leads.assigned)} label="Assigned" />
+            <Tile value={num(leads.converted)} label="Converted" note="Stage Won or Closed" />
+            <Tile value={percent(leads.conversionRatePercent)} label="Conversion rate" />
+            <Tile value={num(broadcasts.total)} label="Broadcasts sent" />
+          </Tiles>
+          {stages.length > 0 ? (
+            <div className="mt-5 grid gap-1.5">
+              {stages.map(({ stage, count }) => (
+                <div key={stage} className="grid grid-cols-[160px_1fr_56px] items-center gap-3 text-sm" title={`${stage}: ${count}`}>
+                  <span className="truncate text-muted">{stage}</span>
+                  <span className="h-2.5 rounded-full bg-subtle">
+                    <span className="block h-2.5 min-w-1 rounded-full bg-ink" style={{ width: `${(count / stageMax) * 100}%` }} />
+                  </span>
+                  <span className="text-right font-semibold tabular-nums">{num(count)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+
+        <Card
+          title={
+            <span className="flex flex-wrap items-center justify-between gap-3">
+              <span>Time spent ({range.label})</span>
+              <RangeTabs basePath={`/users/${userId}`} current={range.key} />
+            </span>
+          }
+          >
+          {!inRange.ok ? (
+            <ErrorPanel {...inRange} />
+          ) : sessions === null || sessions.total === 0 ? (
+            <p className="text-sm text-muted">No sessions recorded {range.label}.</p>
+          ) : (
+            <Tiles>
+              <Tile value={duration(sessions.totalDurationMs)} label="Time spent" />
+              <Tile value={num(sessions.total)} label="Sessions" />
+              <Tile value={duration(sessions.averageDurationMs)} label="Average session" />
+              <Tile value={num(sessions.byPlatform.web.total)} label="Web sessions" note={duration(sessions.byPlatform.web.totalDurationMs)} />
+              <Tile value={num(sessions.byPlatform.app.total)} label="App sessions" note={duration(sessions.byPlatform.app.totalDurationMs)} />
+            </Tiles>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
