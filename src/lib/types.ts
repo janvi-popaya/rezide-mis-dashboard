@@ -111,7 +111,27 @@ export interface SessionMetrics {
   averageDurationMs: number | null;
 }
 
-export type SessionReport = SessionMetrics & { byPlatform: Record<"web" | "app", SessionMetrics> };
+export interface SessionDay {
+  date: string;
+  sessions: number;
+  users: number;
+  totalDurationMs: number;
+}
+
+export interface SessionUserTime {
+  userId: string;
+  name: string | null;
+  sessions: number;
+  totalDurationMs: number;
+  webDurationMs: number;
+  appDurationMs: number;
+}
+
+export type SessionReport = SessionMetrics & {
+  byPlatform: Record<"web" | "app", SessionMetrics>;
+  byDay: SessionDay[];
+  topUsers: SessionUserTime[];
+};
 
 export interface UserDetailReport {
   user: {

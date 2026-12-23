@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import Form from "next/form";
 import { monthLabel, num, planLabel } from "@/lib/format";
-import { rangePresets, type RangeKey } from "@/lib/range";
+import type { DateRange } from "@/lib/range";
 import type { Plan } from "@/lib/types";
 
 export function PageHeader({ title, note, children }: { title: ReactNode; note?: ReactNode; children?: ReactNode }) {
@@ -61,28 +62,32 @@ export function Tag({ children }: { children: ReactNode }) {
 }
 
 /** Range tabs as plain links, so they work without JavaScript and keep the other URL params. */
-export function RangeTabs({ basePath, current, keep = {} }: { basePath: string; current: RangeKey; keep?: Record<string, string | undefined> }) {
-  return (
-    <div className="flex rounded-control border border-line bg-white p-1 text-sm" role="tablist" aria-label="Date range">
-      {rangePresets.map(({ key, label }) => {
-        const values: Record<string, string | undefined> = { ...keep, range: key };
-        const params = new URLSearchParams(Object.entries(values).filter((entry): entry is [string, string] => Boolean(entry[1])));
-        const active = key === current;
+/** From and To day pickers. Submitting reloads the page with ?from=…&to=… (other values in `keep` are kept). */
+export function DateRangeFilter({ basePath, range, keep = {} }: { basePath: string; range: DateRange; keep?: Record<string, string | undefined> }) {
+  const inputClass =
+    "rounded-control border border-line bg-white px-2.5 py-1.5 text-sm text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink";
 
-        return (
-          <Link
-            key={key}
-            href={`${basePath}?${params.toString()}`}
-            role="tab"
-            aria-selected={active}
-            className={`rounded-[6px] px-3 py-1.5 font-medium transition-colors ${active ? "bg-ink text-white" : "text-muted hover:bg-subtle hover:text-ink"}`}
-          >
-            {label}
-          </Link>
-        );
-      })}
-    </div>
+  return (
+    <Form action={basePath} className="flex flex-wrap items-end gap-2" aria-label="Date range">
+      {Object.entries(keep).map(([name, value]) => (value ? <input key={name} type="hidden" name={name} value={value} /> : null))}
+      <label className="grid gap-1 text-xs font-medium text-muted">
+        From
+        <input type="date" name="from" defaultValue={range.fromDate} max={range.today} required className={inputClass} />
+      </label>
+      <label className="grid gap-1 text-xs font-medium text-muted">
+        To
+        <input type="date" name="to" defaultValue={range.toDate} max={range.today} required className={inputClass} />
+      </label>
+      <button type="submit" className="rounded-control bg-ink px-4 py-1.5 text-sm font-medium text-white hover:bg-ink-soft">
+        Apply
+      </button>
+    </Form>
   );
+}
+
+/** A note under the header when the picked dates had to be changed (e.g. longer than allowed). */
+export function RangeNotice({ range }: { range: DateRange }) {
+  return range.notice ? <p className="-mt-3 mb-5 text-sm text-muted">{range.notice}</p> : null;
 }
 
 /** One bar per month; the value sits at the end of each bar and the tooltip gives the split. */

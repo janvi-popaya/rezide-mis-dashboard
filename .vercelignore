@@ -1,0 +1,6 @@
+# Never upload secrets to Vercel. Settings go in Vercel's environment variables.
+.env
+.env.*
+!.env.example
+node_modules
+.next

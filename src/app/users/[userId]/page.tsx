@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { Card, ErrorPanel, LoadingPanel, PageHeader, PlanTag, RangeTabs, Tag, Tile, Tiles } from "@/components/ui";
+import { Card, DateRangeFilter, ErrorPanel, LoadingPanel, PageHeader, PlanTag, Tag, Tile, Tiles } from "@/components/ui";
 import { date, dateTime, duration, nameOrDash, num, percent, roleLabel } from "@/lib/format";
 import { misGet } from "@/lib/mis";
 import { requestTime, resolveRange } from "@/lib/range";
@@ -26,7 +26,7 @@ async function UserDetail({
 }) {
   await connection();
   const [{ userId }, query] = await Promise.all([params, searchParams]);
-  const range = resolveRange(first(query.range), requestTime());
+  const range = resolveRange({ from: first(query.from), to: first(query.to) }, requestTime());
 
   // All-time numbers for the profile; sessions are only read for a date range.
   const [allTime, inRange] = await Promise.all([
@@ -161,15 +161,15 @@ async function UserDetail({
         <Card
           title={
             <span className="flex flex-wrap items-center justify-between gap-3">
-              <span>Time spent ({range.label})</span>
-              <RangeTabs basePath={`/users/${userId}`} current={range.key} />
+              <span>Time spent, {range.label}</span>
+              <DateRangeFilter basePath={`/users/${userId}`} range={range} />
             </span>
           }
           >
           {!inRange.ok ? (
             <ErrorPanel {...inRange} />
           ) : sessions === null || sessions.total === 0 ? (
-            <p className="text-sm text-muted">No sessions recorded {range.label}.</p>
+            <p className="text-sm text-muted">No sessions recorded in this period.</p>
           ) : (
             <Tiles>
               <Tile value={duration(sessions.totalDurationMs)} label="Time spent" />

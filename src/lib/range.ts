@@ -1,39 +1,91 @@
-// Date ranges in India time. MIS limits activity reports to 92 days, so the longest preset is 90 days.
+// Date ranges picked as calendar days in India time. MIS limits activity and session reports to 92 days.
 
 const istOffsetMs = 5.5 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
-export const rangePresets = [
-  { key: "today", label: "Today", days: 1 },
-  { key: "7d", label: "7 days", days: 7 },
-  { key: "30d", label: "30 days", days: 30 },
-  { key: "60d", label: "60 days", days: 60 },
-  { key: "90d", label: "90 days", days: 90 }
-] as const;
-
-export type RangeKey = (typeof rangePresets)[number]["key"];
-
-export const defaultRange: RangeKey = "30d";
+export const maximumRangeDays = 92;
+export const defaultRangeDays = 30;
 
 export interface DateRange {
-  key: RangeKey;
+  /** The picked days, as YYYY-MM-DD in India time (for the date inputs and links). */
+  fromDate: string;
+  toDate: string;
+  /** Today in India time, the latest day that can be picked. */
+  today: string;
+  /** For titles, e.g. "1 Dec – 23 Dec 2026" or "today". */
   label: string;
+  /** Instants sent to MIS: midnight of the first day until the end of the last day (or now). */
   from: string;
   to: string;
+  /** Every day of the range, oldest first. */
+  days: string[];
+  /** Set when the picked dates had to be changed. */
+  notice: string | null;
 }
 
-// Midnight in India for the day holding `at`, as a UTC instant.
-const istMidnight = (at: number): number => Math.floor((at + istOffsetMs) / dayMs) * dayMs - istOffsetMs;
+const dayText = (at: number): string => new Date(at).toISOString().slice(0, 10);
+// Midnight in India of a YYYY-MM-DD day, as a UTC instant.
+const istMidnightOf = (day: string): number => Date.parse(`${day}T00:00:00Z`) - istOffsetMs;
+const istToday = (now: number): string => dayText(now + istOffsetMs);
 
-export const resolveRange = (key: string | undefined, now: number): DateRange => {
-  const preset = rangePresets.find((item) => item.key === key) ?? rangePresets.find((item) => item.key === defaultRange)!;
-  const from = istMidnight(now) - (preset.days - 1) * dayMs;
+const parseDay = (value: string | undefined): string | null =>
+  value !== undefined && /^\d{4}-\d{2}-\d{2}$/u.test(value) && dayText(Date.parse(`${value}T00:00:00Z`)) === value
+    ? value
+    : null;
+
+const addDays = (day: string, count: number): string => dayText(Date.parse(`${day}T00:00:00Z`) + count * dayMs);
+
+const shortDay = (day: string, withYear: boolean): string =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    ...(withYear ? { year: "numeric" } : {}),
+    timeZone: "UTC"
+  });
+
+export const resolveRange = (input: { from?: string; to?: string }, now: number): DateRange => {
+  const today = istToday(now);
+  let toDate = parseDay(input.to) ?? today;
+  let fromDate = parseDay(input.from) ?? addDays(toDate, -(defaultRangeDays - 1));
+  let notice: string | null = null;
+
+  if (toDate > today) {
+    toDate = today;
+  }
+
+  if (fromDate > toDate) {
+    [fromDate, toDate] = [toDate, fromDate];
+  }
+
+  const span = Math.round((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / dayMs) + 1;
+
+  if (span > maximumRangeDays) {
+    fromDate = addDays(toDate, -(maximumRangeDays - 1));
+    notice = `A range can be at most ${maximumRangeDays} days, so this shows the ${maximumRangeDays} days up to ${shortDay(toDate, true)}.`;
+  }
+
+  const days: string[] = [];
+  for (let day = fromDate; day <= toDate; day = addDays(day, 1)) {
+    days.push(day);
+  }
+
+  const sameYear = fromDate.slice(0, 4) === toDate.slice(0, 4);
+  const label =
+    fromDate === toDate
+      ? fromDate === today
+        ? "today"
+        : shortDay(fromDate, true)
+      : `${shortDay(fromDate, !sameYear)} – ${shortDay(toDate, true)}`;
 
   return {
-    key: preset.key,
-    label: preset.key === "today" ? "today" : `the last ${preset.label}`,
-    from: new Date(from).toISOString(),
-    to: new Date(now).toISOString()
+    fromDate,
+    toDate,
+    today,
+    label,
+    from: new Date(istMidnightOf(fromDate)).toISOString(),
+    to: new Date(Math.min(istMidnightOf(toDate) + dayMs, now)).toISOString(),
+    days,
+    notice
   };
 };
 

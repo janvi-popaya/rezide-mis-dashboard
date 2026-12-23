@@ -3,19 +3,20 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import {
   Card,
+  DateRangeFilter,
   ErrorPanel,
   LoadingPanel,
   MonthBars,
   PageHeader,
   PageLinks,
-  RangeTabs,
+  RangeNotice,
   tableClass,
   tdClass,
   thClass,
   Tile,
   Tiles
 } from "@/components/ui";
-import { dateTime, nameOrDash, num, roleLabel, signupStepLabel } from "@/lib/format";
+import { dateTime, duration, nameOrDash, num, roleLabel, signupStepLabel } from "@/lib/format";
 import { misGet } from "@/lib/mis";
 import { lastTwelveMonths, requestTime, resolveRange } from "@/lib/range";
 import type { SessionReport, UserActivityReport, UserMetrics } from "@/lib/types";
@@ -35,7 +36,7 @@ async function UsersOverview({ searchParams }: { searchParams: PageProps<"/users
   await connection();
   const params = await searchParams;
   const now = requestTime();
-  const range = resolveRange(first(params.range), now);
+  const range = resolveRange({ from: first(params.from), to: first(params.to) }, now);
   const page = Math.max(1, Number(first(params.page)) || 1);
 
   const [allUsers, newUsers, trend, activity, sessions] = await Promise.all([
@@ -48,9 +49,12 @@ async function UsersOverview({ searchParams }: { searchParams: PageProps<"/users
   ]);
 
   const header = (
-    <PageHeader title="Users">
-      <RangeTabs basePath="/users" current={range.key} />
-    </PageHeader>
+    <>
+      <PageHeader title="Users">
+        <DateRangeFilter basePath="/users" range={range} />
+      </PageHeader>
+      <RangeNotice range={range} />
+    </>
   );
 
   for (const result of [allUsers, newUsers, trend, activity, sessions]) {
@@ -69,6 +73,7 @@ async function UsersOverview({ searchParams }: { searchParams: PageProps<"/users
   }
 
   const everyone = allUsers.data;
+  const time = sessions.data;
   const logins = activity.data.summary;
   const paidNames = Object.keys(everyone.byPlanName)
     .filter((name) => name !== "free" && name !== "not_set")
@@ -89,6 +94,22 @@ async function UsersOverview({ searchParams }: { searchParams: PageProps<"/users
             />
             <Tile value={num(logins.active)} label="Logged in" />
           </Tiles>
+        </Card>
+
+        <Card title={`Time spent, ${range.label}`}>
+          {time.total === 0 ? (
+            <p className="text-sm text-muted">No web or app sessions recorded in this period.</p>
+          ) : (
+            <>
+              <Tiles stretch>
+                <Tile value={duration(time.totalDurationMs)} label="Time spent" note={`${num(time.total)} sessions`} />
+                <Tile value={duration(time.users === 0 ? 0 : time.totalDurationMs / time.users)} label="Average per person" note={`${num(time.users)} people`} />
+                <Tile value={duration(time.averageDurationMs)} label="Average session" />
+                <Tile value={duration(time.byPlatform.web.totalDurationMs)} label="Web" note={`${num(time.byPlatform.web.total)} sessions`} />
+                <Tile value={duration(time.byPlatform.app.totalDurationMs)} label="App" note={`${num(time.byPlatform.app.total)} sessions`} />
+              </Tiles>
+            </>
+          )}
         </Card>
 
         <div className="grid gap-5 xl:grid-cols-2">
@@ -138,9 +159,9 @@ async function UsersOverview({ searchParams }: { searchParams: PageProps<"/users
           </Card>
         </div>
 
-        <Card title={`Logged in ${range.label}`}>
+        <Card title={`Logged in, ${range.label}`}>
           {activity.data.activeUsers.length === 0 ? (
-            <p className="text-sm text-muted">Nobody signed in {range.label}.</p>
+            <p className="text-sm text-muted">Nobody signed in during this period.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className={tableClass}>
@@ -177,7 +198,7 @@ async function UsersOverview({ searchParams }: { searchParams: PageProps<"/users
               </table>
             </div>
           )}
-          <PageLinks basePath="/users" page={activity.data.pagination.page} totalPages={activity.data.pagination.totalPages} keep={{ range: range.key }} />
+          <PageLinks basePath="/users" page={activity.data.pagination.page} totalPages={activity.data.pagination.totalPages} keep={{ from: range.fromDate, to: range.toDate }} />
         </Card>
       </div>
     </>
