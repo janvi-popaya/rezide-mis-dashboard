@@ -10,6 +10,14 @@ export interface UserMetrics {
   newUsersByMonth: { month: string; total: number; manager: number; agent: number }[];
   onboarding: { completed: number; notCompleted: number };
   incompleteSignups: { total: number; byStep: Record<string, number> } | null;
+  /** Registered firms (owner or any manager finished sign-up); with a date range, created in it. */
+  firms: {
+    total: number;
+    byPlanName: Record<string, number>;
+    newByMonth: { month: string; total: number }[];
+    /** Firms with an owner marked where nobody has finished sign-up. */
+    notRegistered: number;
+  } | null;
 }
 
 export interface ActivityCounts {
@@ -153,4 +161,33 @@ export interface UserDetailReport {
   leadUploads: LeadUploadCounts;
   broadcasts: { total: number };
   sessions: (SessionMetrics & { byPlatform: Record<"web" | "app", SessionMetrics> }) | null;
+}
+
+export type ActivityKind =
+  | "logged_in"
+  | "session_started"
+  | "session_ended"
+  | "page_viewed"
+  | "step"
+  | "action"
+  | "lead_added"
+  | "lead_assigned"
+  | "listing_added"
+  | "listing_status_changed"
+  | "lead_upload"
+  | "broadcast_sent";
+
+export interface ActivityEntry {
+  at: string;
+  kind: ActivityKind;
+  platform: "web" | "app" | null;
+  target: { kind: string; id: string } | null;
+  details: Record<string, unknown>;
+}
+
+export interface ActivityPage {
+  user: { userId: string; name: string | null };
+  dateRange: { from: string; to: string };
+  items: ActivityEntry[];
+  nextCursor: string | null;
 }

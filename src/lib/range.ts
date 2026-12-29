@@ -1,10 +1,13 @@
-// Date ranges picked as calendar days in India time. MIS limits activity and session reports to 92 days.
+// Date ranges picked as calendar days in India time. A range can be at most 1 year (MIS allows up
+// to 366 days, so a year that includes 29 Feb still fits).
 
 const istOffsetMs = 5.5 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
-export const maximumRangeDays = 92;
+export const maximumRangeDays = 366;
 export const defaultRangeDays = 30;
+/** The earliest day that can be picked. Reports start from 2025; 2022–2024 are not offered. */
+export const earliestDay = "2025-01-01";
 
 export interface DateRange {
   /** The picked days, as YYYY-MM-DD in India time (for the date inputs and links). */
@@ -35,6 +38,26 @@ const parseDay = (value: string | undefined): string | null =>
 
 const addDays = (day: string, count: number): string => dayText(Date.parse(`${day}T00:00:00Z`) + count * dayMs);
 
+// The same day one year away; 29 Feb becomes 28 Feb in a year without it.
+const shiftYear = (day: string, years: number): string => {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  const target = Date.UTC(year + years, month - 1, 1);
+  const lastDate = new Date(Date.UTC(year + years, month, 0)).getUTCDate();
+  return dayText(target + (Math.min(date, lastDate) - 1) * dayMs);
+};
+
+/** The earliest From allowed for a To day: 1 year back, e.g. 28 Dec 2026 → 29 Dec 2025. */
+export const earliestFromFor = (toDate: string): string => {
+  const start = addDays(shiftYear(toDate, -1), 1);
+  return start > earliestDay ? start : earliestDay;
+};
+
+/** The latest To allowed for a From day: 1 year on, but not after today. */
+export const latestToFor = (fromDate: string, today: string): string => {
+  const end = addDays(shiftYear(fromDate, 1), -1);
+  return end < today ? end : today;
+};
+
 const shortDay = (day: string, withYear: boolean): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -57,11 +80,19 @@ export const resolveRange = (input: { from?: string; to?: string }, now: number)
     [fromDate, toDate] = [toDate, fromDate];
   }
 
-  const span = Math.round((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / dayMs) + 1;
+  // Before the first day that can be picked: start at that day instead.
+  if (toDate < earliestDay) {
+    toDate = earliestDay;
+  }
+  if (fromDate < earliestDay) {
+    fromDate = earliestDay;
+    notice = `Reports start from ${shortDay(earliestDay, true)}.`;
+  }
 
-  if (span > maximumRangeDays) {
-    fromDate = addDays(toDate, -(maximumRangeDays - 1));
-    notice = `A range can be at most ${maximumRangeDays} days, so this shows the ${maximumRangeDays} days up to ${shortDay(toDate, true)}.`;
+  // Typed into the address bar past the pickers' limit: show the year up to the To day.
+  if (fromDate < earliestFromFor(toDate)) {
+    fromDate = earliestFromFor(toDate);
+    notice = `A range can be at most 1 year, so this shows ${shortDay(fromDate, true)} – ${shortDay(toDate, true)}.`;
   }
 
   const days: string[] = [];

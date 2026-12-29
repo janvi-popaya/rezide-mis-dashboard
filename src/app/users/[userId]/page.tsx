@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { ActivityFilters, ActivityList, activityFilters } from "@/components/activity";
+import { LinkPending } from "@/components/link-pending";
 import { Card, DateRangeFilter, ErrorPanel, LoadingPanel, PageHeader, PlanTag, Tag, Tile, Tiles } from "@/components/ui";
 import { date, dateTime, duration, nameOrDash, num, percent, roleLabel } from "@/lib/format";
 import { misGet } from "@/lib/mis";
 import { requestTime, resolveRange } from "@/lib/range";
-import type { UserDetailReport } from "@/lib/types";
+import type { ActivityPage, UserDetailReport } from "@/lib/types";
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
@@ -28,11 +30,22 @@ async function UserDetail({
   const [{ userId }, query] = await Promise.all([params, searchParams]);
   const range = resolveRange({ from: first(query.from), to: first(query.to) }, requestTime());
 
-  // All-time numbers for the profile; sessions are only read for a date range.
-  const [allTime, inRange] = await Promise.all([
+  const show = activityFilters.find(({ key }) => key === first(query.show)) ?? activityFilters[0]!;
+  const cursor = first(query.cursor);
+
+  // All-time numbers for the profile; sessions and activity are only read for a date range.
+  const [allTime, inRange, activity] = await Promise.all([
     misGet<UserDetailReport>(`/users/${userId}`),
-    misGet<UserDetailReport>(`/users/${userId}`, { from: range.from, to: range.to })
+    misGet<UserDetailReport>(`/users/${userId}`, { from: range.from, to: range.to }),
+    misGet<ActivityPage>(`/users/${userId}/activity`, {
+      from: range.from,
+      to: range.to,
+      limit: 50,
+      kinds: show.kinds?.join(","),
+      cursor
+    })
   ]);
+  const keep = { from: first(query.from), to: first(query.to) };
 
   if (!allTime.ok) {
     return (
@@ -55,13 +68,11 @@ async function UserDetail({
 
   return (
     <>
-      {user.firmId ? (
-        <p className="mb-2 text-sm">
-          <Link href={`/firms/${user.firmId}`} className="text-ink hover:underline">
-            ← {user.firmName ?? "Firm"}
-          </Link>
-        </p>
-      ) : null}
+      <p className="mb-2 text-sm">
+        <Link href="/users" className="text-ink hover:underline">
+          ← Users
+        </Link>
+      </p>
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-3">
@@ -179,6 +190,34 @@ async function UserDetail({
               <Tile value={num(sessions.byPlatform.app.total)} label="App sessions" note={duration(sessions.byPlatform.app.totalDurationMs)} />
             </Tiles>
           )}
+        </Card>
+
+        <Card title={<span id="activity">Activity, {range.label}</span>}>
+          <ActivityFilters basePath={`/users/${userId}`} active={show.key} keep={keep} />
+          {!activity.ok ? (
+            <ErrorPanel {...activity} />
+          ) : activity.data.items.length === 0 ? (
+            <p className="text-sm text-muted">{cursor ? "No older activity in this period." : "No activity recorded in this period."}</p>
+          ) : (
+            <ActivityList items={activity.data.items} />
+          )}
+          {activity.ok && (cursor || activity.data.nextCursor) ? (
+            <div className="mt-4 flex gap-4 text-sm">
+              {cursor ? (
+                <Link href={`/users/${userId}?${new URLSearchParams(Object.entries({ ...keep, show: show.key === "all" ? undefined : show.key }).filter((pair): pair is [string, string] => Boolean(pair[1]))).toString()}#activity`} className="text-ink hover:underline">
+                  <LinkPending>← Newest</LinkPending>
+                </Link>
+              ) : null}
+              {activity.data.nextCursor ? (
+                <Link
+                  href={`/users/${userId}?${new URLSearchParams(Object.entries({ ...keep, show: show.key === "all" ? undefined : show.key, cursor: activity.data.nextCursor }).filter((pair): pair is [string, string] => Boolean(pair[1]))).toString()}#activity`}
+                  className="text-ink hover:underline"
+                >
+                  <LinkPending>Older →</LinkPending>
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
         </Card>
       </div>
     </>
