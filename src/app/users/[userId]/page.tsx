@@ -3,9 +3,12 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ActivityFilters, ActivityList, activityFilters } from "@/components/activity";
 import { LinkPending } from "@/components/link-pending";
-import { Card, DateRangeFilter, ErrorPanel, LoadingPanel, PageHeader, PlanTag, Tag, Tile, Tiles } from "@/components/ui";
+import { PersonSkeleton } from "@/components/skeletons";
+import { Card, DateRangeFilter, ErrorPanel, PageHeader, PlanTag, Tag, Tile, Tiles } from "@/components/ui";
 import { date, dateTime, duration, nameOrDash, num, percent, roleLabel } from "@/lib/format";
+import { personHref, readBack } from "@/lib/back";
 import { misGet } from "@/lib/mis";
+import { showSessionData } from "@/lib/tracking";
 import { requestTime, resolveRange } from "@/lib/range";
 import type { ActivityPage, UserDetailReport } from "@/lib/types";
 
@@ -13,7 +16,7 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 
 export default function UserPage({ params, searchParams }: PageProps<"/users/[userId]">) {
   return (
-    <Suspense fallback={<LoadingPanel />}>
+    <Suspense fallback={<PersonSkeleton />}>
       <UserDetail params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -33,19 +36,25 @@ async function UserDetail({
   const show = activityFilters.find(({ key }) => key === first(query.show)) ?? activityFilters[0]!;
   const cursor = first(query.cursor);
 
-  // All-time numbers for the profile; sessions and activity are only read for a date range.
+  // All-time numbers for the profile; sessions and activity are only read for a date range. They
+  // come from session events, which are test data for now: not read unless SHOW_SESSION_DATA is set.
+  const withSessions = showSessionData();
   const [allTime, inRange, activity] = await Promise.all([
     misGet<UserDetailReport>(`/users/${userId}`),
-    misGet<UserDetailReport>(`/users/${userId}`, { from: range.from, to: range.to }),
-    misGet<ActivityPage>(`/users/${userId}/activity`, {
-      from: range.from,
-      to: range.to,
-      limit: 50,
-      kinds: show.kinds?.join(","),
-      cursor
-    })
+    withSessions ? misGet<UserDetailReport>(`/users/${userId}`, { from: range.from, to: range.to }) : null,
+    withSessions
+      ? misGet<ActivityPage>(`/users/${userId}/activity`, {
+          from: range.from,
+          to: range.to,
+          limit: 50,
+          kinds: show.kinds?.join(","),
+          cursor
+        })
+      : null
   ]);
-  const keep = { from: first(query.from), to: first(query.to) };
+  // The Users view this page was opened from, kept on every link so "← Users" returns to it.
+  const back = readBack(first(query.back));
+  const keep = { from: first(query.from), to: first(query.to), back: back || undefined };
 
   if (!allTime.ok) {
     return (
@@ -57,7 +66,7 @@ async function UserDetail({
   }
 
   const { user, listings, leads, leadUploads, broadcasts, directReports } = allTime.data;
-  const sessions = inRange.ok ? inRange.data.sessions : null;
+  const sessions = inRange?.ok ? inRange.data.sessions : null;
   // Stages that could not be matched all come back as "unknown stage"; show them as one row.
   const stageTotals = new Map<string, number>();
   for (const { stage, count } of leads.byStage) {
@@ -69,7 +78,7 @@ async function UserDetail({
   return (
     <>
       <p className="mb-2 text-sm">
-        <Link href="/users" className="text-ink hover:underline">
+        <Link href={back ? `/users?${back}` : "/users"} className="text-ink hover:underline">
           ← Users
         </Link>
       </p>
@@ -91,7 +100,7 @@ async function UserDetail({
               <dt className="text-muted">Reports to</dt>
               <dd className="font-semibold">
                 {user.reportsTo?.userId ? (
-                  <Link href={`/users/${user.reportsTo.userId}`} className="text-ink hover:underline">
+                  <Link href={personHref(user.reportsTo.userId, back)} className="text-ink hover:underline">
                     {nameOrDash(user.reportsTo.name)}
                   </Link>
                 ) : (
@@ -115,7 +124,7 @@ async function UserDetail({
                   : directReports.map((person, index) => (
                       <span key={person.userId}>
                         {index > 0 ? ", " : ""}
-                        <Link href={`/users/${person.userId}`} className="text-ink hover:underline">
+                        <Link href={personHref(person.userId, back)} className="text-ink hover:underline">
                           {nameOrDash(person.name)}
                         </Link>
                       </span>
@@ -173,11 +182,11 @@ async function UserDetail({
           title={
             <span className="flex flex-wrap items-center justify-between gap-3">
               <span>Time spent, {range.label}</span>
-              <DateRangeFilter basePath={`/users/${userId}`} range={range} />
+              <DateRangeFilter basePath={`/users/${userId}`} range={range} keep={{ back: back || undefined }} />
             </span>
           }
           >
-          {!inRange.ok ? (
+          {inRange !== null && !inRange.ok ? (
             <ErrorPanel {...inRange} />
           ) : sessions === null || sessions.total === 0 ? (
             <p className="text-sm text-muted">No sessions recorded in this period.</p>
@@ -194,14 +203,16 @@ async function UserDetail({
 
         <Card title={<span id="activity">Activity, {range.label}</span>}>
           <ActivityFilters basePath={`/users/${userId}`} active={show.key} keep={keep} />
-          {!activity.ok ? (
+          {activity === null ? (
+            <p className="text-sm text-muted">No activity recorded in this period.</p>
+          ) : !activity.ok ? (
             <ErrorPanel {...activity} />
           ) : activity.data.items.length === 0 ? (
             <p className="text-sm text-muted">{cursor ? "No older activity in this period." : "No activity recorded in this period."}</p>
           ) : (
             <ActivityList items={activity.data.items} />
           )}
-          {activity.ok && (cursor || activity.data.nextCursor) ? (
+          {activity?.ok && (cursor || activity.data.nextCursor) ? (
             <div className="mt-4 flex gap-4 text-sm">
               {cursor ? (
                 <Link href={`/users/${userId}?${new URLSearchParams(Object.entries({ ...keep, show: show.key === "all" ? undefined : show.key }).filter((pair): pair is [string, string] => Boolean(pair[1]))).toString()}#activity`} className="text-ink hover:underline">

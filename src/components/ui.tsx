@@ -69,13 +69,13 @@ export function Tag({ children }: { children: ReactNode }) {
   return <span className="inline-block rounded-full border border-line bg-subtle px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-ink">{children}</span>;
 }
 
-/** The date range as a rounded button that opens From and To (at most 1 year). Other values in `keep` are kept. */
+/** The date range as a rounded button that opens From and To (any range from 1 Nov 2023). Other values in `keep` are kept. */
 export function DateRangeFilter({ basePath, range, keep = {} }: { basePath: string; range: DateRange; keep?: Record<string, string | undefined> }) {
   return (
     <DateRangePicker
       key={`${range.fromDate}|${range.toDate}`}
       basePath={basePath}
-      label={range.label}
+      label={range.presetLabel ?? range.label}
       fromDate={range.fromDate}
       toDate={range.toDate}
       today={range.today}
@@ -151,13 +151,14 @@ export function LoadingPanel() {
   );
 }
 
-export function PageLinks({ basePath, page, totalPages, keep = {} }: { basePath: string; page: number; totalPages: number; keep?: Record<string, string | undefined> }) {
+/** Previous and Next links. `param` names the page number in the address, for pages with more than one list. */
+export function PageLinks({ basePath, page, totalPages, keep = {}, param = "page" }: { basePath: string; page: number; totalPages: number; keep?: Record<string, string | undefined>; param?: string }) {
   if (totalPages <= 1) {
     return null;
   }
 
   const href = (target: number) =>
-    `${basePath}?${new URLSearchParams(Object.entries({ ...keep, page: String(target) }).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString()}`;
+    `${basePath}?${new URLSearchParams(Object.entries({ ...keep, [param]: String(target) }).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString()}`;
   const linkClass = "inline-flex h-9 items-center rounded-full border border-line bg-white px-4 font-medium transition-colors hover:border-ink/30";
 
   return (
@@ -343,14 +344,12 @@ export function DonutChart({ segments, total, totalLabel = "Total" }: { segments
  */
 export function ColumnChart({ columns, valueLabel = "new" }: { columns: { key: string; label: string; sub?: string; fullLabel: string; value: number }[]; valueLabel?: string }) {
   const max = Math.max(1, ...columns.map(({ value }) => value));
-  const highest = columns.reduce((best, column, index) => (column.value > (columns[best]?.value ?? -1) ? index : best), 0);
-  const latest = columns.length - 1;
 
   return (
     <div className="flex flex-1 flex-col justify-end" role="img" aria-label={columns.map(({ fullLabel, value }) => `${fullLabel}: ${num(value)} ${valueLabel}`).join(", ")}>
       <div className="flex min-h-56 flex-1 items-end gap-1.5 border-b border-line pt-6 sm:gap-2.5">
-        {columns.map(({ key, fullLabel, value }, index) => {
-          const labelled = index === highest || index === latest;
+        {/* Each number shows only when its column is hovered. */}
+        {columns.map(({ key, fullLabel, value }) => {
           return (
             <div key={key} className="group relative flex h-full flex-1 items-end justify-center" title={`${fullLabel}: ${num(value)} ${valueLabel}`}>
               <div
@@ -358,7 +357,7 @@ export function ColumnChart({ columns, valueLabel = "new" }: { columns: { key: s
                 style={{ height: `${(value / max) * 100}%`, minHeight: value > 0 ? 3 : 0 }}
               >
                 <span
-                  className={`absolute bottom-full left-1/2 mb-1 -translate-x-1/2 text-xs font-semibold whitespace-nowrap text-ink tabular-nums transition-opacity ${labelled ? "" : "opacity-0 group-hover:opacity-100"}`}
+                  className={`absolute bottom-full left-1/2 mb-1 -translate-x-1/2 text-xs font-semibold whitespace-nowrap text-ink tabular-nums transition-opacity opacity-0 group-hover:opacity-100`}
                 >
                   {num(value)}
                 </span>

@@ -1,13 +1,13 @@
-// Date ranges picked as calendar days in India time. A range can be at most 1 year (MIS allows up
-// to 366 days, so a year that includes 29 Feb still fits).
+// Date ranges picked as calendar days in India time. Rezide data starts in November 2023, so any
+// range from 1 Nov 2023 up to today can be picked (MIS allows the same).
 
 const istOffsetMs = 5.5 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
-export const maximumRangeDays = 366;
-export const defaultRangeDays = 30;
-/** The earliest day that can be picked. Reports start from 2025; 2022–2024 are not offered. */
-export const earliestDay = "2025-01-01";
+// Pages open on today; a longer range is picked when needed.
+export const defaultRangeDays = 1;
+/** The earliest day that can be picked: Rezide data starts in November 2023. */
+export const earliestDay = "2023-11-01";
 
 export interface DateRange {
   /** The picked days, as YYYY-MM-DD in India time (for the date inputs and links). */
@@ -17,6 +17,8 @@ export interface DateRange {
   today: string;
   /** For titles, e.g. "1 Dec – 23 Dec 2026" or "today". */
   label: string;
+  /** The preset the days match, e.g. "Last 7 days", or null for a custom range (for the date button). */
+  presetLabel: string | null;
   /** Instants sent to MIS: midnight of the first day until the end of the last day (or now). */
   from: string;
   to: string;
@@ -38,25 +40,34 @@ const parseDay = (value: string | undefined): string | null =>
 
 const addDays = (day: string, count: number): string => dayText(Date.parse(`${day}T00:00:00Z`) + count * dayMs);
 
-// The same day one year away; 29 Feb becomes 28 Feb in a year without it.
-const shiftYear = (day: string, years: number): string => {
+// The same day some months away; a day the month lacks becomes its last day, e.g. 31 May → 30 Apr.
+const shiftMonths = (day: string, months: number): string => {
   const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  const target = Date.UTC(year + years, month - 1, 1);
-  const lastDate = new Date(Date.UTC(year + years, month, 0)).getUTCDate();
-  return dayText(target + (Math.min(date, lastDate) - 1) * dayMs);
+  const lastDate = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate();
+  return dayText(Date.UTC(year, month - 1 + months, Math.min(date, lastDate)));
 };
 
-/** The earliest From allowed for a To day: 1 year back, e.g. 28 Dec 2026 → 29 Dec 2025. */
-export const earliestFromFor = (toDate: string): string => {
-  const start = addDays(shiftYear(toDate, -1), 1);
-  return start > earliestDay ? start : earliestDay;
-};
+export interface RangePreset {
+  key: string;
+  label: string;
+  fromDate: string;
+  toDate: string;
+}
 
-/** The latest To allowed for a From day: 1 year on, but not after today. */
-export const latestToFor = (fromDate: string, today: string): string => {
-  const end = addDays(shiftYear(fromDate, 1), -1);
-  return end < today ? end : today;
-};
+/** The ready-made ranges in the date dropdown, each ending today (never before 1 Nov 2023). */
+export const rangePresets = (today: string): RangePreset[] =>
+  [
+    { key: "today", label: "Today", fromDate: today },
+    { key: "7d", label: "Last 7 days", fromDate: addDays(today, -6) },
+    { key: "1m", label: "Last 1 month", fromDate: addDays(shiftMonths(today, -1), 1) },
+    { key: "3m", label: "Last 3 months", fromDate: addDays(shiftMonths(today, -3), 1) },
+    { key: "6m", label: "Last 6 months", fromDate: addDays(shiftMonths(today, -6), 1) },
+    { key: "12m", label: "Last 12 months", fromDate: addDays(shiftMonths(today, -12), 1) }
+  ].map((preset) => ({ ...preset, fromDate: preset.fromDate < earliestDay ? earliestDay : preset.fromDate, toDate: today }));
+
+/** The preset these days match, if any. */
+export const presetOf = (fromDate: string, toDate: string, today: string): RangePreset | undefined =>
+  rangePresets(today).find((preset) => preset.fromDate === fromDate && preset.toDate === toDate);
 
 const shortDay = (day: string, withYear: boolean): string =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", {
@@ -89,12 +100,6 @@ export const resolveRange = (input: { from?: string; to?: string }, now: number)
     notice = `Reports start from ${shortDay(earliestDay, true)}.`;
   }
 
-  // Typed into the address bar past the pickers' limit: show the year up to the To day.
-  if (fromDate < earliestFromFor(toDate)) {
-    fromDate = earliestFromFor(toDate);
-    notice = `A range can be at most 1 year, so this shows ${shortDay(fromDate, true)} – ${shortDay(toDate, true)}.`;
-  }
-
   const days: string[] = [];
   for (let day = fromDate; day <= toDate; day = addDays(day, 1)) {
     days.push(day);
@@ -113,6 +118,7 @@ export const resolveRange = (input: { from?: string; to?: string }, now: number)
     toDate,
     today,
     label,
+    presetLabel: presetOf(fromDate, toDate, today)?.label ?? null,
     from: new Date(istMidnightOf(fromDate)).toISOString(),
     to: new Date(Math.min(istMidnightOf(toDate) + dayMs, now)).toISOString(),
     days,
@@ -121,7 +127,7 @@ export const resolveRange = (input: { from?: string; to?: string }, now: number)
 };
 
 // From the first day of the month 11 months ago (India time) until now: 12 calendar months,
-// always within the users summary's 366-day limit.
+// for the new registered firms chart.
 export const lastTwelveMonths = (now: number): { from: string; to: string } => {
   const local = new Date(now + istOffsetMs);
   const firstOfMonth = Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 11, 1) - istOffsetMs;

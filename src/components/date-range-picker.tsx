@@ -7,8 +7,9 @@ import { CalendarIcon, ChevronDown } from "@/components/icons";
 import { pillClass, useDismiss } from "@/components/pill-select";
 
 /**
- * The chosen dates as one rounded button; it opens a small panel with From and To (at most 1 year,
- * from 1 Jan 2025). Apply reloads the page with ?from=…&to=…, keeping the values in `keep`.
+ * The chosen dates as one rounded button; it opens a small panel with a Range dropdown (Today, Last 7
+ * days, last 1, 3, 6 or 12 months, or Custom range); From and To (any range from 1 Nov 2023 up to
+ * today) appear only for Custom range. Apply reloads the page with ?from=…&to=…, keeping the values in `keep`.
  */
 export function DateRangePicker({
   basePath,
@@ -60,7 +61,6 @@ export function DateRangePicker({
           }}
           className="absolute right-0 z-30 mt-2 w-[340px] rounded-xl border border-line bg-white p-4 shadow-[0_12px_32px_rgba(0,0,0,0.10)]"
         >
-          <p className="mb-3 text-xs text-muted">Pick up to 1 year, from 1 Jan 2025.</p>
           <div className="grid grid-cols-2 gap-3">
             <DateInputs fromDate={fromDate} toDate={toDate} today={today} />
           </div>

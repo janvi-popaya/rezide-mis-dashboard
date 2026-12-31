@@ -10,14 +10,41 @@ export interface UserMetrics {
   newUsersByMonth: { month: string; total: number; manager: number; agent: number }[];
   onboarding: { completed: number; notCompleted: number };
   incompleteSignups: { total: number; byStep: Record<string, number> } | null;
-  /** Registered firms (owner or any manager finished sign-up); with a date range, created in it. */
+  /** Registered firms (owner marked, firm status complete); with a date range, created in it. */
   firms: {
     total: number;
     byPlanName: Record<string, number>;
     newByMonth: { month: string; total: number }[];
-    /** Firms with an owner marked where nobody has finished sign-up. */
+    /** Owner marked, firm status draft: the account was not created. Same date rule as total. */
     notRegistered: number;
+    subscriptions: SubscriptionMetrics;
   } | null;
+}
+
+export interface SubscriptionCount {
+  firms: number;
+  /** Owner accounts in those firms. */
+  owners: number;
+  /** Firms on a trial (subscription "Trial"). */
+  trial: number;
+  /** Firms on a paid plan (subscription "subscribed"). */
+  paid: number;
+}
+
+/**
+ * Subscriptions of the same firms as the plan counts, from brokers.subscription (trial or paid) and
+ * brokers.expiryDate, at asOf or at the end of the range.
+ */
+export interface SubscriptionMetrics {
+  asOf: string;
+  /** Expiry date still ahead: trial or plan running. */
+  active: SubscriptionCount;
+  /** Expiry date passed: trial or plan ran out. */
+  expired: SubscriptionCount;
+  /** No expiry date recorded. */
+  none: SubscriptionCount;
+  /** Firms whose expiry date falls in the date range; null without a range. */
+  expiredInRange: number | null;
 }
 
 export interface ActivityCounts {
@@ -39,6 +66,24 @@ export interface UserActivityReport {
     firmName: string | null;
     lastLoginAt: string;
   }[];
+  pagination: Pagination;
+}
+
+/** A firm registered (owner marked, firm status complete) in the date range. */
+export interface NewFirm {
+  firmId: string;
+  firmName: string | null;
+  ownerNames: string[];
+  /** free, classic, advanced, custom, or null when no plan is set. */
+  planName: string | null;
+  subscription: "trial" | "paid" | null;
+  expiryDate: string | null;
+  registeredAt: string | null;
+}
+
+export interface NewFirmsReport {
+  /** Newest first. */
+  firms: NewFirm[];
   pagination: Pagination;
 }
 

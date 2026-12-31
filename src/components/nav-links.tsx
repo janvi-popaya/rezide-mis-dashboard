@@ -15,7 +15,8 @@ const comingSoon: { label: string; icon: Icon }[] = [
   { label: "Sessions", icon: ClockIcon }
 ];
 
-export function NavLinks({ pathname }: { pathname: string | null }) {
+/** `usersHref` is where "Users" leads, e.g. back to the dates and pages last used on it. */
+export function NavLinks({ pathname, usersHref = "/users" }: { pathname: string | null; usersHref?: string }) {
   return (
     <nav className="mt-6 flex flex-col gap-1 text-sm">
       <p className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-faint uppercase">Reports</p>
@@ -25,7 +26,7 @@ export function NavLinks({ pathname }: { pathname: string | null }) {
         return (
           <Link
             key={href}
-            href={href}
+            href={href === "/users" ? usersHref : href}
             aria-current={active ? "page" : undefined}
             className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-colors ${active ? "bg-ink text-white" : "text-ink hover:bg-subtle"}`}
           >

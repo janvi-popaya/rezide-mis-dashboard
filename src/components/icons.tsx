@@ -30,6 +30,12 @@ export const CalendarIcon = (props: SVGProps<SVGSVGElement>) => (
     <path d="M16 2.5v4M8 2.5v4M3 10h18" />
   </svg>
 );
+export const SearchIcon = (props: SVGProps<SVGSVGElement>) => (
+  <svg {...base(props)}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </svg>
+);
 export const UsersIcon = (props: SVGProps<SVGSVGElement>) => (
   <svg {...base(props)}>
     <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
